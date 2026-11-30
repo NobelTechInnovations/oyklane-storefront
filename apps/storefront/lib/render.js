@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { isDomainRequest } from "./domain";
+import { publicOrigin } from "./origin";
 import { oyklaneSignIn, applyOyklane, userNavigated, OYKLANE_WELCOME, OYKLANE_ID_COOKIE, setOyklaneId, apiPost, cookieOptions } from "./shopper";
 
 // Signed in, but the shopper's account can't travel (nothing proven yet):
@@ -23,6 +24,30 @@ const DS_CODE = /^[A-Za-z0-9]{5,12}$/;
 const VISITOR_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 const UTM_PARAMS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
+
+// Oyklane Ads: the ad click that brought this visitor (last click wins),
+// kept 90 days and sent with the order at checkout (checkout/route.js).
+// The API keeps it only for stores that have opened Oyklane Ads.
+export const AD_CLICK_COOKIE = "oy_ad_click";
+const AD_CLICK_MAX_AGE = 90 * 24 * 60 * 60;
+const AD_CLICK_KEYS = ["oyk_ad", "oyk_set", "oyk_net", "gclid", "wbraid", "gbraid", "fbclid", "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
+
+/** The cookie value for a landing with ad tags (base64url JSON), else null. */
+function adClickValue(request) {
+  const sp = request.nextUrl.searchParams;
+  const c = {};
+  for (const k of AD_CLICK_KEYS) {
+    const v = sp.get(k);
+    if (v) c[k] = v.slice(0, 300);
+  }
+  if (!Object.keys(c).length) return null;
+  // The address the shopper landed on, not the app's internal /store/:handle path.
+  const host = request.headers.get("host");
+  const path = isDomainRequest(host) ? request.nextUrl.pathname.replace(/^\/store\/[^/]+/, "") || "/" : request.nextUrl.pathname;
+  const landing = `${publicOrigin(request)}${path}${request.nextUrl.search}`.slice(0, 1500);
+  const referrer = String(request.headers.get("referer") || "").slice(0, 500);
+  return Buffer.from(JSON.stringify({ c, l: landing, ...(referrer && { r: referrer }), at: Date.now() })).toString("base64url");
+}
 
 // Previewing a theme that isn't live (the admin's Themes page, the Oyklane
 // Store): ?themeId=… on any page; the cookie keeps it while you click
@@ -244,6 +269,9 @@ export async function proxyRender(handle, template, extraParams = {}, request = 
     if (DS_CODE.test(dsHere || "") && !res.headers.get("x-ds-done")) response.cookies.set(DS_COOKIE, dsHere.toUpperCase(), cookieOptions(request, handle, DS_MAX_AGE));
     else if (res.headers.get("x-ds-done") && cookieStore.get(DS_COOKIE)) response.cookies.set(DS_COOKIE, "", cookieOptions(request, handle, 0));
   }
+  // A landing from an ad (not a theme preview): this click replaces any earlier one.
+  const adClick = request && !previewTheme ? adClickValue(request) : null;
+  if (adClick) response.headers.append("set-cookie", `${AD_CLICK_COOKIE}=${adClick}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${AD_CLICK_MAX_AGE}`);
   if (newVisitorId && newVisitorId !== visitorId) {
     response.headers.append(
       "set-cookie",

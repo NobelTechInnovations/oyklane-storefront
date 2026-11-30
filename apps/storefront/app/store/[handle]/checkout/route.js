@@ -1,7 +1,7 @@
 import { finishCart } from "@/lib/cart-actions";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { proxyRender, API_URL, CART_COOKIE, VISITOR_COOKIE } from "@/lib/render";
+import { proxyRender, API_URL, CART_COOKIE, VISITOR_COOKIE, AD_CLICK_COOKIE } from "@/lib/render";
 import { apiFetch } from "@/lib/api-url";
 import { storefrontPath } from "@/lib/domain";
 import { shopperToken, setShopperCookie, clearCookie, PHONE_TICKET_COOKIE } from "@/lib/shopper";
@@ -69,9 +69,23 @@ export async function POST(request, { params }) {
   };
 
   const token = await shopperToken();
+  // Oyklane Ads (Phase 7): the kept ad click, Meta's click cookie, and the
+  // buyer's IP and browser. The API keeps them only for stores that have
+  // opened Oyklane Ads (sponsored-ads/orders.js).
+  const adClick = cookieStore.get(AD_CLICK_COOKIE)?.value;
+  const fbc = cookieStore.get("_fbc")?.value;
+  const ip = String(request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip") || "").split(",")[0].trim().slice(0, 64);
+  const ua = String(request.headers.get("user-agent") || "").slice(0, 400);
   const res = await apiFetch(`${API_URL}/api/storefront/${handle}/checkout`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(token && { "x-shopper-token": token }) },
+    headers: {
+      "content-type": "application/json",
+      ...(token && { "x-shopper-token": token }),
+      ...(adClick && adClick.length <= 4000 && { "x-oy-ad-click": adClick }),
+      ...(fbc && fbc.length <= 300 && { "x-oy-fbc": fbc }),
+      ...(ip && { "x-oy-ip": ip }),
+      ...(ua && { "x-oy-ua": ua }),
+    },
     body: JSON.stringify(body),
   });
 
