@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { API_URL, apiFetch } from "@/lib/api-url";
-import { cookieOptions, visitorAllowed } from "@/lib/shopper";
+import { cookieOptions, visitorAllowed, SHOPPER_COOKIE } from "@/lib/shopper";
 
 /**
  * Try On Me app (product page, try-on.js): passed through to the API's
  * /api/storefront/:handle/apps/try-on/…, with the shopper's address and a
  * random id for their browser (cookie oy_try) for its limits, so shoppers
- * on the same mobile network each get their own, and the try-on's private
- * code (x-try-on-token).
+ * on the same mobile network each get their own, the shopper's store
+ * sign-in when there is one (past 3 pictures a day it's needed), and the
+ * try-on's private code (x-try-on-token).
  *
  *   POST start              details, consent and photos → { id, token }
  *   GET  :id                how it's going
@@ -38,6 +39,8 @@ async function forward(request, { params }, method) {
   const saved = request.cookies.get(VISITOR_COOKIE)?.value || "";
   const fresh = VISITOR.test(saved) ? null : crypto.randomUUID().replace(/-/g, "");
   const headers = { "x-oy-ip": ip, "x-oy-visitor": fresh || saved, accept: request.headers.get("accept") || "application/json" };
+  const signedIn = request.cookies.get(SHOPPER_COOKIE)?.value;
+  if (signedIn) headers["x-shopper-token"] = signedIn.slice(0, 2000);
   const token = request.headers.get("x-try-on-token");
   if (token) headers["x-try-on-token"] = token.slice(0, 100);
   let body;
