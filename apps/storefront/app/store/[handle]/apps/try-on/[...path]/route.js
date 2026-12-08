@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { API_URL, apiFetch } from "@/lib/api-url";
-import { visitorAllowed } from "@/lib/shopper";
+import { cookieOptions, visitorAllowed } from "@/lib/shopper";
 
 /**
  * Try On Me app (product page, try-on.js): passed through to the API's
- * /api/storefront/:handle/apps/try-on/…, with the shopper's address for
- * its limits and the try-on's private code (x-try-on-token).
+ * /api/storefront/:handle/apps/try-on/…, with the shopper's address and a
+ * random id for their browser (cookie oy_try) for its limits, so shoppers
+ * on the same mobile network each get their own, and the try-on's private
+ * code (x-try-on-token).
  *
  *   POST start              details, consent and photos → { id, token }
  *   GET  :id                how it's going
@@ -14,6 +16,9 @@ import { visitorAllowed } from "@/lib/shopper";
  *   POST :id/delete         photos and pictures deleted now
  */
 const ID = /^[a-z0-9]{10,40}$/i;
+const VISITOR_COOKIE = "oy_try";
+const VISITOR = /^[A-Za-z0-9_-]{16,64}$/;
+const YEAR = 365 * 24 * 60 * 60;
 const VIEWS = ["front", "side", "back", "closeup"];
 
 function allowed(method, path) {
@@ -26,11 +31,13 @@ function allowed(method, path) {
 async function forward(request, { params }, method) {
   const { handle, path = [] } = await params;
   if (!allowed(method, path)) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (method === "POST" && path[0] === "start" && !visitorAllowed(request, "try-on-start", { max: 10, windowMs: 60 * 60 * 1000 })) {
-    return NextResponse.json({ error: "You've tried on a few things already. Please try again in an hour." }, { status: 429 });
+  if (method === "POST" && path[0] === "start" && !visitorAllowed(request, "try-on-start", { max: 60, windowMs: 60 * 60 * 1000 })) {
+    return NextResponse.json({ error: "Lots of try-ons from this connection just now. Please try again in a little while." }, { status: 429 });
   }
   const ip = (request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip") || "").split(",")[0].trim().slice(0, 64);
-  const headers = { "x-oy-ip": ip, accept: request.headers.get("accept") || "application/json" };
+  const saved = request.cookies.get(VISITOR_COOKIE)?.value || "";
+  const fresh = VISITOR.test(saved) ? null : crypto.randomUUID().replace(/-/g, "");
+  const headers = { "x-oy-ip": ip, "x-oy-visitor": fresh || saved, accept: request.headers.get("accept") || "application/json" };
   const token = request.headers.get("x-try-on-token");
   if (token) headers["x-try-on-token"] = token.slice(0, 100);
   let body;
@@ -47,7 +54,9 @@ async function forward(request, { params }, method) {
   }
   const type = res.headers.get("content-type") || "application/json";
   // Pictures of the shopper: private to this browser, never stored on the way.
-  return new Response(res.body, { status: res.status, headers: { "content-type": type, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+  const out = new NextResponse(res.body, { status: res.status, headers: { "content-type": type, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+  if (fresh) out.cookies.set(VISITOR_COOKIE, fresh, cookieOptions(request, handle, YEAR));
+  return out;
 }
 
 export async function GET(request, ctx) {
