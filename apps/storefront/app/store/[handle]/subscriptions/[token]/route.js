@@ -21,6 +21,8 @@ const DONE = {
   cancel: "Your subscription is cancelled.",
   frequency: "Saved. Your deliveries follow the new schedule.",
   quantity: "Saved. The new quantity applies from your next delivery.",
+  autopay_on: "Done. You'll set up autopay when you pay for your next delivery.",
+  autopay_off: "Autopay is off. We'll send you a link to pay for each delivery.",
 };
 
 export async function POST(request, { params }) {
