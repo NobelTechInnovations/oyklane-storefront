@@ -9,5 +9,10 @@
     "dev": "pnpm --filter @shopcycle/storefront dev",
     "build": "pnpm --filter @shopcycle/storefront build",
     "start": "pnpm --filter @shopcycle/storefront start"
+  },
+  "pnpm": {
+    "overrides": {
+      "semver@>=7.0.0 <7.8.6": "^7.8.6"
+    }
   }
 }
